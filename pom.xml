@@ -32,7 +32,7 @@
     </parent>
 
     <artifactId>jme-security-example</artifactId>
-    <version>13.23.1-SNAPSHOT</version>
+    <version>13.23.2-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <properties>
