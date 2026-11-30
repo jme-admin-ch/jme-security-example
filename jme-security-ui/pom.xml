@@ -5,7 +5,7 @@
   <parent>
     <artifactId>jme-security-example</artifactId>
     <groupId>ch.admin.bit.jeap</groupId>
-    <version>13.23.2-SNAPSHOT</version>
+    <version>13.23.3-SNAPSHOT</version>
   </parent>
   <modelVersion>4.0.0</modelVersion>
 
