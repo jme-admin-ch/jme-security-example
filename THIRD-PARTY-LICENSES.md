@@ -32,6 +32,7 @@ Apache License Version 2.0
  * FindBugs-jsr305 - [com.google.code.findbugs:jsr305](http://findbugs.sourceforge.net/)
  * Gson - [com.google.code.gson:gson](https://github.com/google/gson)
  * error-prone annotations - [com.google.errorprone:error_prone_annotations](https://errorprone.info/error_prone_annotations)
+ * error-prone annotations - [com.google.errorprone:error_prone_annotations](https://errorprone.info/error_prone_annotations)
  * json-path - [com.jayway.jsonpath:json-path](https://github.com/jayway/JsonPath)
  * Playwright - Driver - [com.microsoft.playwright:driver](https://github.com/microsoft/playwright-java/driver)
  * Playwright - Node.js For All Platforms - [com.microsoft.playwright:driver-bundle](https://github.com/microsoft/playwright-java/driver-bundle)
