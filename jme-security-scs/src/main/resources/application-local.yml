@@ -1,10 +1,15 @@
 server:
   port: 8080
 
+# Origin of the OAuth mock server jme-security-auth-scs. The UI talks to it directly from the browser, which is why it
+# is also part of the content security policy below. The integration tests start the mock server on a free port and
+# override it accordingly.
+auth-server-origin: "http://localhost:8081"
+
 frontend:
   origin: http://localhost:${server.port}
   authority: ${jeap.security.oauth2.resourceserver.authorization-server.issuer}
-  applicationUrl: http://localhost:8080/jme-security-scs/
+  applicationUrl: ${frontend.origin}${server.servlet.context-path}/
   logoutRedirectUri: http://localhost:4199/
   useAutoLogin: false
   redirectUrl: "${frontend.applicationUrl}redirect"
@@ -17,8 +22,8 @@ jeap:
         # i.e. reject tokens in the USER and SYS contexts that do not specify an audience.
         strict-audience-validation: on
         authorization-server:
-          issuer: "http://localhost:8081/jme-security-auth-scs"
+          issuer: "${auth-server-origin}/jme-security-auth-scs"
           jwk-set-uri: "${jeap.security.oauth2.resourceserver.authorization-server.issuer}/.well-known/jwks.json"
   web:
     headers:
-      content-security-policy: "default-src 'self' data:; script-src 'self' 'unsafe-inline'; connect-src 'self' http://localhost:8081 https://icanhazdadjoke.com; style-src 'self' 'unsafe-inline'; frame-src 'self' http://localhost:8081; frame-ancestors 'self';"
+      content-security-policy: "default-src 'self' data:; script-src 'self' 'unsafe-inline'; connect-src 'self' ${auth-server-origin} https://icanhazdadjoke.com; style-src 'self' 'unsafe-inline'; frame-src 'self' ${auth-server-origin}; frame-ancestors 'self';"

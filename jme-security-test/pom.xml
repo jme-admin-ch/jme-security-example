@@ -7,7 +7,7 @@
     <parent>
         <groupId>ch.admin.bit.jeap</groupId>
         <artifactId>jme-security-example</artifactId>
-        <version>15.4.0-SNAPSHOT</version>
+        <version>15.5.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>jme-security-test</artifactId>
@@ -19,20 +19,37 @@
     </properties>
 
     <dependencies>
+        <!-- Calls the services over HTTP, from the published smoke checks in src/main/java as well as from the tests.
+             Deliberately no Spring dependency, so that deployments of the example can use the checks whatever their
+             Spring Boot version. -->
+        <dependency>
+            <groupId>io.rest-assured</groupId>
+            <artifactId>rest-assured</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.rest-assured</groupId>
+            <artifactId>json-path-gpath</artifactId>
+        </dependency>
+
+        <!-- Waits for the authorization server to become ready, see SecuritySmokeChecks -->
+        <dependency>
+            <groupId>org.awaitility</groupId>
+            <artifactId>awaitility</artifactId>
+        </dependency>
+
+        <!-- Starts the example services with the maven wrapper and waits for their readiness probe -->
         <dependency>
             <groupId>ch.admin.bit.jeap.jme</groupId>
             <artifactId>jme-spring-boot-integration-test</artifactId>
             <version>${jme-spring-boot-integration-test.version}</version>
             <scope>test</scope>
         </dependency>
+
+        <!-- Drives a real browser through the UI and the login of the authorization server, see SecurityUiPlaywrightIT -->
         <dependency>
-            <groupId>io.rest-assured</groupId>
-            <artifactId>rest-assured</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.rest-assured</groupId>
-            <artifactId>json-path-gpath</artifactId>
+            <groupId>com.microsoft.playwright</groupId>
+            <artifactId>playwright</artifactId>
+            <version>${playwright.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>

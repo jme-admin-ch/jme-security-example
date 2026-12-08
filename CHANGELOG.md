@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [15.5.0] - 2026-12-08
+
+### Added
+- `jme-security-test` publishes the reusable `SecuritySmokeChecks` (with `SecurityExampleUrls`), which deployments of
+  the example can run as after-deployment smoke tests. The end-to-end test `SecurityExampleIT` is built from the same
+  checks, and `AfterDeploymentSmokeTestIT` runs them against locally started services (`-DdeployStage=local`).
+- Playwright test `SecurityUiPlaywrightIT` in `jme-security-test`: logs in to the UI of `jme-security-scs` at
+  `jme-security-auth-scs` and verifies that the SCS accepts the access token of the UI.
+
+### Changed
+- `local` profiles: the redirect URIs of the UI clients of `jme-security-auth-scs` are built from the property
+  `scs-url`, and the issuer and content security policy of `jme-security-scs` from the property `auth-server-origin`,
+  so that the services can run on other ports. The defaults are unchanged.
+- The build pipelines pass `-DrequireBrowser=true`, so that a missing browser fails `SecurityUiPlaywrightIT` instead
+  of skipping it.
+
 ## [15.4.0] - 2026-12-08
 
 ### Dependencies

@@ -1,30 +1,51 @@
 package ch.admin.bit.jeap.jme.security;
 
+import ch.admin.bit.jeap.jme.security.test.SecurityExampleUrls;
+import ch.admin.bit.jeap.jme.security.test.SecuritySmokeChecks;
 import ch.admin.bit.jeap.jme.test.BootServiceSpringIntegrationTestBase;
+import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.PlaywrightException;
 import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
-import io.restassured.response.ValidatableResponse;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
+import static ch.admin.bit.jeap.jme.security.test.SecuritySmokeChecks.PARTNER_READ_ROLE;
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
-import static org.hamcrest.Matchers.hasItems;
-import static org.hamcrest.Matchers.not;
 
 /**
  * End-to-end test of the security example: starts the OAuth mock server and all example services with their 'local'
- * profiles on free ports and exercises the features of the jEAP security starter the example demonstrates, mostly
- * through the endpoints of the client service (see the 'Local Test URLs' section of the README).
+ * profiles on free ports and exercises the features of the jEAP security starter the example demonstrates.
+ * <p>
+ * Most of the checks are the published {@link SecuritySmokeChecks}, which deployments of the example run as
+ * after-deployment smoke tests as well. The tests that need more than the HTTP interfaces of a running instance - the
+ * secret of a client, the credentials of a basic auth protected endpoint, additional service instances, exact metric
+ * values - are part of this test only.
  * <p>
  * Started services and access chains:
  * <ul>
@@ -32,6 +53,7 @@ import static org.hamcrest.Matchers.not;
  *     <li>client-service -> resource-service</li>
  *     <li>client-service -> clientresource-service -> resource-service</li>
  *     <li>client-service -> scs (current user endpoint)</li>
+ *     <li>browser -> scs (UI) -> auth-scs (authorization code flow), see {@link SecurityUiPlaywrightIT}</li>
  *     <li>a second resource-service instance with a deliberately misconfigured introspection client</li>
  *     <li>a third resource-service instance used exclusively by the token introspection caching test</li>
  * </ul>
@@ -47,14 +69,17 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
     private static final int MISCONFIGURED_RESOURCE_PORT_INDEX = 5;
     private static final int CACHING_RESOURCE_PORT_INDEX = 6;
 
-    private static final String RESOURCE_MODULE = "jme-security-resource-service";
-    private static final String AUTH_BASE_URL = baseUrl(AUTH_PORT_INDEX, "jme-security-auth-scs");
+    private static final String RESOURCE_MODULE = SecurityExampleUrls.RESOURCE_SERVICE_NAME;
+    private static final String AUTH_BASE_URL = baseUrl(AUTH_PORT_INDEX, SecurityExampleUrls.AUTH_SERVER_NAME);
     private static final String RESOURCE_BASE_URL = baseUrl(RESOURCE_PORT_INDEX, RESOURCE_MODULE);
     private static final String MISCONFIGURED_RESOURCE_BASE_URL = baseUrl(MISCONFIGURED_RESOURCE_PORT_INDEX, RESOURCE_MODULE);
     private static final String CACHING_RESOURCE_BASE_URL = baseUrl(CACHING_RESOURCE_PORT_INDEX, RESOURCE_MODULE);
-    private static final String CLIENT_RESOURCE_BASE_URL = baseUrl(CLIENT_RESOURCE_PORT_INDEX, "jme-security-clientresource-service");
-    private static final String SCS_BASE_URL = baseUrl(SCS_PORT_INDEX, "jme-security-scs");
-    private static final String CLIENT_BASE_URL = baseUrl(CLIENT_PORT_INDEX, "jme-security-client-service");
+    private static final String CLIENT_RESOURCE_BASE_URL = baseUrl(CLIENT_RESOURCE_PORT_INDEX, SecurityExampleUrls.CLIENT_RESOURCE_SERVICE_NAME);
+    private static final String SCS_BASE_URL = baseUrl(SCS_PORT_INDEX, SecurityExampleUrls.SCS_NAME);
+    private static final String CLIENT_BASE_URL = baseUrl(CLIENT_PORT_INDEX, SecurityExampleUrls.CLIENT_SERVICE_NAME);
+
+    private static final SecuritySmokeChecks CHECKS = new SecuritySmokeChecks(new SecurityExampleUrls(
+            AUTH_BASE_URL, CLIENT_BASE_URL, RESOURCE_BASE_URL, CLIENT_RESOURCE_BASE_URL, SCS_BASE_URL));
 
     private static final String JWK_SET_URL = AUTH_BASE_URL + "/.well-known/jwks.json";
     private static final String INTROSPECTION_URL = AUTH_BASE_URL + "/oauth2/introspect";
@@ -91,18 +116,7 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
     private static final String PARTNERS_PATH = "/api/partners";
     private static final String INFO_PATH = "/api/info";
     private static final String INTROSPECTED_ROLES_PATH = "/api/introspected-roles";
-    private static final String HAS_BEEN_INTROSPECTED = "hasBeenIntrospected";
-    private static final String ROLES_PRUNED_CHARS = "rolesPrunedChars";
-    private static final String USERROLES = "userroles";
-    private static final String BPROLES = "bproles";
     private static final String PARTNER_1 = "Partner 1";
-    private static final String PARTNER_2 = "Partner 2";
-    private static final String THING_1 = "Thing1";
-    private static final String THING_2 = "Thing2";
-    private static final String THING_3 = "Thing3";
-    private static final String THING_9 = "Thing9";
-    private static final String PARTNER_READ_ROLE = "jme_@partner_#read";
-    private static final String THING_READ_ROLE = "jme_@thing_#read";
 
     // Prometheus endpoint of the resource service (see jeap.monitor.prometheus in its application.yml) and the names
     // of the token introspection metrics of the security starter as exposed on it
@@ -116,10 +130,12 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
 
     @BeforeAll
     static void startServices() throws Exception {
-        // The OAuth2 clients resolve the issuer of the mock server at startup -> start the mock server first.
-        startService("jme-security-auth-scs", AUTH_BASE_URL, Map.of(
+        // The OAuth2 clients resolve the issuer of the mock server at startup -> start the mock server first. The
+        // mock server only accepts the redirect URIs it has registered for the UI, which it builds from 'scs-url'.
+        startService(SecurityExampleUrls.AUTH_SERVER_NAME, AUTH_BASE_URL, Map.of(
                 SERVER_PORT_PROPERTY, port(AUTH_PORT_INDEX),
-                "mockserver.base-url", AUTH_BASE_URL));
+                "mockserver.base-url", AUTH_BASE_URL,
+                "scs-url", SCS_BASE_URL + "/"));
         startService(RESOURCE_MODULE, RESOURCE_BASE_URL, Map.of(
                 SERVER_PORT_PROPERTY, port(RESOURCE_PORT_INDEX),
                 ISSUER_PROPERTY, AUTH_BASE_URL,
@@ -142,18 +158,20 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
                 ISSUER_PROPERTY, AUTH_BASE_URL,
                 JWK_SET_URI_PROPERTY, JWK_SET_URL,
                 INTROSPECTION_URI_PROPERTY, INTROSPECTION_URL));
-        startService("jme-security-clientresource-service", CLIENT_RESOURCE_BASE_URL, Map.of(
+        startService(SecurityExampleUrls.CLIENT_RESOURCE_SERVICE_NAME, CLIENT_RESOURCE_BASE_URL, Map.of(
                 SERVER_PORT_PROPERTY, port(CLIENT_RESOURCE_PORT_INDEX),
                 ISSUER_PROPERTY, AUTH_BASE_URL,
                 JWK_SET_URI_PROPERTY, JWK_SET_URL,
                 RESOURCE_URL_PROPERTY, RESOURCE_BASE_URL));
         // The SCS depends on the UI module: starting both in the same reactor resolves the UI from the reactor instead
-        // of requiring an installed UI artifact (spring-boot:run is skipped on the UI module, see its pom).
-        startService("jme-security-ui,jme-security-scs", SCS_BASE_URL, Map.of(
+        // of requiring an installed UI artifact (spring-boot:run is skipped on the UI module, see its pom). The UI
+        // talks to the mock server from the browser, so its origin is part of the content security policy of the SCS.
+        startService("jme-security-ui," + SecurityExampleUrls.SCS_NAME, SCS_BASE_URL, Map.of(
                 SERVER_PORT_PROPERTY, port(SCS_PORT_INDEX),
+                "auth-server-origin", "http://localhost:" + port(AUTH_PORT_INDEX),
                 ISSUER_PROPERTY, AUTH_BASE_URL,
                 JWK_SET_URI_PROPERTY, JWK_SET_URL));
-        startService("jme-security-client-service", CLIENT_BASE_URL, Map.of(
+        startService(SecurityExampleUrls.CLIENT_SERVICE_NAME, CLIENT_BASE_URL, Map.of(
                 SERVER_PORT_PROPERTY, port(CLIENT_PORT_INDEX),
                 "spring.security.oauth2.client.provider.local-mock.issuer-uri", AUTH_BASE_URL,
                 RESOURCE_URL_PROPERTY, RESOURCE_BASE_URL,
@@ -161,128 +179,69 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
                 "jme.security.client.scs-url", SCS_BASE_URL));
     }
 
-    // --- client-service -> resource-service: declarative and programmatic semantic authorization ---
-    // The client service authenticates with the client 'jme-security-client-service' whose user roles grant
-    // 'read' on the resources 'partner' and 'thing' for all business partners.
+    // --- the published smoke checks, see SecuritySmokeChecks ---
 
     @Test
-    void clientServiceListsAllPartnersFromResourceService() {
-        // @PreAuthorize("hasRole('partner','read')") and hasRoleForAllPartners() -> all partners are listed
-        getFromClientService(PARTNERS_PATH)
-                .body(containsString("Partner list:"))
-                .body(containsString(PARTNER_1))
-                .body(containsString(PARTNER_2))
-                .body(containsString("Partner 8"))
-                .body(containsString("Partner 9"));
+    void authorizationServerIsReady() {
+        CHECKS.waitUntilAuthorizationServerReady();
     }
 
     @Test
-    void clientServiceGetsPartnerByIdFromResourceService() {
-        // @PreAuthorize("hasRoleForPartner('partner','read', #partnerId)")
-        getFromClientService(PARTNERS_PATH + "/11111")
-                .body(containsString("Partner '11111' data:"))
-                .body(containsString("\"externalRef\":\"eins\""))
-                .body(containsString(PARTNER_1));
+    void partnersAuthorizedByRole() {
+        CHECKS.checkPartnersAuthorizedByRole();
     }
 
     @Test
-    void clientServiceGetsPartnerByExternalRefFromResourceService() {
-        // @PostAuthorize("hasRoleForPartner('partner','read', returnObject.getId())")
-        getFromClientService(PARTNERS_PATH + "/eins")
-                .body(containsString("\"id\":\"11111\""))
-                .body(containsString(PARTNER_1));
+    void thingsAuthorizedByRole() {
+        CHECKS.checkThingsAuthorizedByRole();
     }
 
     @Test
-    void clientServiceGetsPartnerNameByExternalRefFromResourceService() {
-        // programmatic check with jeapSemanticAuthorization.hasRoleForPartner()
-        getFromClientService(PARTNERS_PATH + "/eins/name")
-                .body(equalTo("Partner 'eins' name: " + PARTNER_1));
+    void thingsAuthorizedByOperationOnly() {
+        CHECKS.checkThingsAuthorizedByOperationOnly();
     }
 
     @Test
-    void clientServiceListsAllThingsFromResourceService() {
-        // @PreAuthorize("hasRole('thing', 'read')") and hasRoleForAllPartners() -> things of all partners are listed
-        getFromClientService("/api/things")
-                .body(containsString("Got things:"))
-                .body(containsString(THING_1))
-                .body(containsString(THING_3))
-                .body(containsString(THING_9));
+    void clientResourceServiceTokenStrategies() {
+        CHECKS.checkClientResourceServiceTokenStrategies();
     }
 
     @Test
-    void clientServiceListsThingsOfPartnerFromResourceService() {
-        // @PreAuthorize("hasRoleForPartner('thing', 'read', #partnerId)")
-        getFromClientService(PARTNERS_PATH + "/11111/things")
-                .body(containsString(THING_1))
-                .body(containsString(THING_2))
-                .body(not(containsString(THING_3)));
+    void configuredRestClients() {
+        CHECKS.checkConfiguredRestClients();
     }
 
     @Test
-    void clientServiceGetsThingByIdFromResourceService() {
-        // @PostAuthorize("hasRoleForPartner('thing', 'read', returnObject.getPartnerId())")
-        getFromClientService("/api/things/1")
-                .body(containsString("Got thing with id '1':"))
-                .body(containsString("\"partnerId\":\"11111\""))
-                .body(containsString(THING_1));
-    }
-
-    // --- client-service -> resource-service: authorization by operation only ---
-
-    @Test
-    void clientServiceListsThingsAuthorizedByOperationOnly() {
-        // @PreAuthorize("hasOperation('read')") and hasOperationForAllPartners()
-        getFromClientService("/api/operation-things")
-                .body(containsString("operation-only auth"))
-                .body(containsString(THING_1))
-                .body(containsString(THING_3))
-                .body(containsString(THING_9));
+    void basicAuthProtectedEndpoint() {
+        CHECKS.checkBasicAuthProtectedEndpoint();
     }
 
     @Test
-    void clientServiceListsThingsOfPartnerAuthorizedByOperationOnly() {
-        // @PreAuthorize("hasOperationForPartner('read', #partnerId)")
-        getFromClientService("/api/operation-things/partners/11111")
-                .body(containsString(THING_1))
-                .body(containsString(THING_2))
-                .body(not(containsString(THING_3)));
+    void resourceServiceRejectsAnonymousRequests() {
+        CHECKS.checkResourceServiceRejectsAnonymousRequests();
     }
 
     @Test
-    void clientServiceGetsThingByIdAuthorizedByOperationOnly() {
-        // programmatic check with jeapSemanticAuthorization.hasOperationForPartner()
-        getFromClientService("/api/operation-things/1")
-                .body(containsString("Got thing with id '1' (operation-only auth):"))
-                .body(containsString(THING_1));
-    }
-
-    // --- client-service -> clientresource-service -> resource-service: RestClient token strategies ---
-
-    @Test
-    void clientResourceServiceCallsResourceServiceWithItsOwnToken() {
-        // createForClientRegistryId(): the clientresource service fetches its own token for the resource service
-        getFromClientService(PARTNERS_PATH + "?target=clientresource")
-                .body(containsString("Partner list:"))
-                .body(containsString(PARTNER_1))
-                .body(containsString(PARTNER_2));
+    void tokenIntrospection() {
+        CHECKS.checkTokenIntrospection();
     }
 
     @Test
-    void clientResourceServiceForwardsIncomingTokenToResourceService() {
-        // createForTokenFromIncomingRequest(): the token of the client service is forwarded to the resource service
-        getFromClientService(PARTNERS_PATH + "/11111?target=clientresource")
-                .body(containsString("Partner '11111' data:"))
-                .body(containsString(PARTNER_1));
+    void currentUserEndpoint() {
+        CHECKS.checkCurrentUserEndpoint();
     }
 
     @Test
-    void clientResourceServicePrefersIncomingTokenOverItsOwnToken() {
-        // createForClientRegistryIdPreferringTokenFromIncomingRequest() with a token in the incoming request
-        getFromClientService(PARTNERS_PATH + "/eins?target=clientresource")
-                .body(containsString("\"id\":\"11111\""))
-                .body(containsString(PARTNER_1));
+    void businessPartnerScopedToken() {
+        CHECKS.checkBusinessPartnerScopedToken();
     }
+
+    @Test
+    void scsServesUiAndProtectsItsApi() {
+        CHECKS.checkScsServesUiAndProtectsItsApi();
+    }
+
+    // --- tests that need the credentials of the local example or additional service instances ---
 
     @Test
     void clientResourceServiceFallsBackToItsOwnTokenOnBasicAuthProtectedEndpoint() {
@@ -297,51 +256,14 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
                 .body(containsString(PARTNER_1));
     }
 
-    // --- endpoints excluded from the OAuth2 protection of the security starter ---
-
     @Test
-    void clientServiceForwardsBasicAuthRequestToResourceService() {
-        // the 'info' endpoint of the resource service is protected by basic auth instead of OAuth2
-        getFromClientService(INFO_PATH)
-                .body(equalTo("Info : Some info"));
-    }
-
-    @Test
-    void resourceServiceInfoEndpointRequiresBasicAuth() {
-        given()
-                .get(RESOURCE_BASE_URL + INFO_PATH)
-                .then()
-                .statusCode(401);
+    void resourceServiceInfoEndpointAcceptsBasicAuth() {
         given()
                 .auth().preemptive().basic(BASIC_AUTH_USER, BASIC_AUTH_PASSWORD)
                 .get(RESOURCE_BASE_URL + INFO_PATH)
                 .then()
                 .statusCode(200)
                 .body(equalTo("Some info"));
-    }
-
-    // --- token introspection (introspection mode 'lightweight' on the resource service) ---
-
-    @Test
-    void resourceServiceDoesNotIntrospectTokenWithEmbeddedRoles() {
-        // the token of 'jme-security-client-service' carries its roles -> no introspection needed
-        JsonPath introspectedRoles = getFromClientService(INTROSPECTED_ROLES_PATH)
-                .extract().jsonPath(); // the client service forwards the JSON of the resource service as text/plain
-
-        assertThat(introspectedRoles.getBoolean(HAS_BEEN_INTROSPECTED)).isFalse();
-        assertThat(introspectedRoles.getInt(ROLES_PRUNED_CHARS)).isZero();
-        assertThat(introspectedRoles.getList(USERROLES)).isEmpty();
-        assertThat(introspectedRoles.getMap(BPROLES)).isEmpty();
-    }
-
-    @Test
-    void resourceServiceRecoversPrunedRolesByTokenIntrospection() {
-        // the roles of 'jme-security-client-service-roles-pruned' exceed the pruning limit of the mock server and are
-        // therefore not embedded in the token -> the resource service fetches them from the introspection endpoint
-        JsonPath introspectedRoles = getFromClientService(INTROSPECTED_ROLES_PATH + "?pruned=true")
-                .extract().jsonPath();
-
-        assertPrunedRolesRecoveredByIntrospection(introspectedRoles);
     }
 
     @Test
@@ -391,12 +313,14 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
         // CAUTION: The metrics are counters global to the resource service instance and the assertions expect exact
         // increments. The test therefore runs against a resource service instance of its own. On an instance shared
         // with other tests (or with any other traffic introspecting tokens at the same time), their introspections
-        // would show up in the counters as well and the test would become flaky.
+        // would show up in the counters as well and the test would become flaky - which is also why it is not one of
+        // the published smoke checks.
         String prunedRolesToken = fetchAccessToken(AUTH_BASE_URL, ROLES_PRUNED_CLIENT_ID, CLIENT_SECRET);
         IntrospectionMetrics beforeFirstRequest = readIntrospectionMetrics(CACHING_RESOURCE_BASE_URL);
 
         // first request: cache miss -> introspection endpoint queried, response cached
-        assertPrunedRolesRecoveredByIntrospection(getIntrospectedRolesFromResourceService(CACHING_RESOURCE_BASE_URL, prunedRolesToken));
+        SecuritySmokeChecks.assertPrunedRolesRecoveredByIntrospection(
+                getIntrospectedRolesFromResourceService(CACHING_RESOURCE_BASE_URL, prunedRolesToken));
         IntrospectionMetrics afterFirstRequest = readIntrospectionMetrics(CACHING_RESOURCE_BASE_URL);
         assertThat(afterFirstRequest.cacheMisses()).isEqualTo(beforeFirstRequest.cacheMisses() + 1);
         assertThat(afterFirstRequest.cacheHits()).isEqualTo(beforeFirstRequest.cacheHits());
@@ -404,52 +328,12 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
 
         // second request with the same token: cache hit -> the cached response enriches the token exactly like the
         // fresh introspection did, without a request to the introspection endpoint
-        assertPrunedRolesRecoveredByIntrospection(getIntrospectedRolesFromResourceService(CACHING_RESOURCE_BASE_URL, prunedRolesToken));
+        SecuritySmokeChecks.assertPrunedRolesRecoveredByIntrospection(
+                getIntrospectedRolesFromResourceService(CACHING_RESOURCE_BASE_URL, prunedRolesToken));
         IntrospectionMetrics afterSecondRequest = readIntrospectionMetrics(CACHING_RESOURCE_BASE_URL);
         assertThat(afterSecondRequest.cacheHits()).isEqualTo(afterFirstRequest.cacheHits() + 1);
         assertThat(afterSecondRequest.cacheMisses()).isEqualTo(afterFirstRequest.cacheMisses());
         assertThat(afterSecondRequest.endpointRequests()).isEqualTo(afterFirstRequest.endpointRequests());
-    }
-
-    // --- client-service -> scs: current user endpoint of the security starter ---
-
-    @Test
-    void currentUserEndpointReturnsRolesAsInTokenInStandardSyntax() {
-        getFromClientService("/api/current-user")
-                .body("userRoles", hasItems(PARTNER_READ_ROLE, THING_READ_ROLE))
-                .body("myCustomValue", equalTo("fooBar")); // added by the JeapCurrentUserCustomizer of the SCS
-    }
-
-    @Test
-    void currentUserEndpointReturnsRolesAsInTokenInAlternateSyntax() {
-        // 'jme-security-client-service-alternate-roles' has its roles in the eIAM syntax system_@resource_!operation.
-        // The current user endpoint returns the roles as they appear in the token, see
-        // semanticAuthorizationAcceptsRolesInAlternateSyntax for the authorization with such roles.
-        getFromClientService("/api/current-user?alternateRoles=true")
-                .body("userRoles", hasItems("jme_@partner_!read", "jme_@thing_!read"))
-                .body("myCustomValue", equalTo("fooBar"));
-    }
-
-    // --- dynamic scope 'bproles:<partner>' restricting the business partner roles in the token ---
-
-    @Test
-    void clientServiceRequestsTokenRestrictedToOneBusinessPartnerWithBprolesScope() {
-        // 'jme-security-client-service-bpscoped' has roles for the partners 11111 and 22222, the client service
-        // requests its token with the scope 'bproles:11111'
-        Map<String, Object> bproles = getFromClientService("/api/bproles?scoped=true")
-                .extract().jsonPath().getMap("$");
-
-        assertThat(bproles).containsOnlyKeys("11111");
-    }
-
-    // --- direct calls to the resource service with tokens from the mock server ---
-
-    @Test
-    void protectedResourceRejectsAnonymousRequests() {
-        given()
-                .get(RESOURCE_BASE_URL + PARTNERS_PATH)
-                .then()
-                .statusCode(401);
     }
 
     @Test
@@ -524,6 +408,132 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
                 .statusCode(403);
     }
 
+    /**
+     * The OAuth 2.0 integration of the UI with its backend and the authorization server, driven through a real
+     * browser: the UI packaged in the SCS runs the authorization code flow with PKCE against the OAuth mock server
+     * jme-security-auth-scs - not against a mock in the test, as the browser tests of jme-security-scs do - and calls
+     * the API of the SCS with the access token it obtained.
+     * <p>
+     * Only this combination proves that the parts fit together the way they are configured: the client id and the
+     * redirect URIs of the UI are registered at the authorization server, the content security policy of the SCS lets
+     * the browser talk to the authorization server, and the SCS accepts the tokens the authorization server issues for
+     * the UI (its strict audience validation requires the SCS in their 'aud' claim).
+     * <p>
+     * The test uses the system installation of Google Chrome through the Playwright "chrome" channel instead of
+     * downloading a browser. Without such an installation it is skipped, unless the system property
+     * {@value #REQUIRE_BROWSER_PROPERTY} is set (as the build pipeline does), in which case it fails.
+     */
+    @Nested
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    class SecurityUiPlaywrightIT {
+
+        static final String REQUIRE_BROWSER_PROPERTY = "requireBrowser";
+
+        private static final String CLAIMS_TITLE = "Claims";
+        private static final String TOKEN_CLAIMS_TITLE = "Claims in Token (rest-call to backend)";
+        private static final String CURRENT_USER_TITLE = "Current-User Information from Token (rest-call to backend)";
+        private static final String ROLES_TITLE = "Roles assigned to user (rest-call to backend)";
+        // The label of the logout button in the header, in the default language of the UI (German) as well as in
+        // English, which the UI may pick from the browser.
+        private static final Pattern LOG_OUT = Pattern.compile("Abmelden|Log out");
+
+        private Playwright playwright;
+        private Browser browser;
+
+        @BeforeAll
+        void launchBrowser() {
+            playwright = Playwright.create(new Playwright.CreateOptions()
+                    .setEnv(Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")));
+            browser = launchSystemChrome(playwright);
+        }
+
+        @AfterAll
+        void closeBrowser() {
+            if (browser != null) {
+                browser.close();
+            }
+            if (playwright != null) {
+                playwright.close();
+            }
+        }
+
+        @Test
+        @DisplayName("A user logs in to the UI at the authorization server, and the SCS accepts the token of the UI")
+        void userLogsInAtAuthorizationServerAndUiCallsScsWithItsToken() {
+            try (BrowserContext context = browser.newContext()) {
+                Page page = context.newPage();
+                // The API endpoints of the SCS the UI called with an access token. Only the paths are recorded,
+                // never a token.
+                Set<String> callsWithToken = ConcurrentHashMap.newKeySet();
+                page.onRequest(request -> {
+                    if (request.url().startsWith(SCS_BASE_URL + "/api/")
+                            && request.headerValue("authorization") != null
+                            && request.headerValue("authorization").startsWith("Bearer ")) {
+                        callsWithToken.add(URI.create(request.url()).getPath());
+                    }
+                });
+
+                // The start page of the UI is protected by a route guard, which sends a user without a session to
+                // the login form of the mock server - the authorization request of the UI has been accepted there.
+                page.navigate(SCS_BASE_URL + "/");
+                page.waitForURL(url -> url.startsWith(AUTH_BASE_URL + "/openIdMockServerLogin"));
+
+                // The route of the UI requires 'partner read' (see app-routing.module.ts), which the UI client of the
+                // mock server offers as a business partner role.
+                Locator partnerReadRoles = page.locator("input[name=bproles][value*='" + PARTNER_READ_ROLE + "']");
+                assertThat(partnerReadRoles.count()).isPositive();
+                for (Locator role : partnerReadRoles.all()) {
+                    role.check();
+                }
+                page.click("#submit-button");
+
+                // Back in the UI, with a session: the claims of the ID token are shown, and the cards filled by the
+                // calls to the SCS show the data the SCS read from the access token.
+                page.waitForURL(url -> url.startsWith(SCS_BASE_URL + "/user"));
+                assertThat(card(page, CLAIMS_TITLE)).containsText("\"sub\"");
+                assertThat(card(page, TOKEN_CLAIMS_TITLE)).containsText("\"sub\"");
+                assertThat(card(page, TOKEN_CLAIMS_TITLE)).containsText(SecurityExampleUrls.SCS_NAME);
+                assertThat(card(page, CURRENT_USER_TITLE)).containsText("fooBar");
+                assertThat(card(page, ROLES_TITLE)).containsText(PARTNER_READ_ROLE);
+                assertThat(headerButton(page, LOG_OUT)).isVisible();
+
+                assertThat(callsWithToken).contains(
+                        "/" + SecurityExampleUrls.SCS_NAME + "/api/v1/claims",
+                        "/" + SecurityExampleUrls.SCS_NAME + "/api/v1/roles",
+                        "/" + SecurityExampleUrls.SCS_NAME + "/api/current-user");
+            }
+        }
+
+        private Locator headerButton(Page page, Pattern label) {
+            return page.locator("ob-master-layout button").filter(new Locator.FilterOptions().setHasText(label));
+        }
+
+        /** The JSON shown in the card with the given title on the claims page of the UI. */
+        private Locator card(Page page, String title) {
+            return page.getByText(title, new Page.GetByTextOptions().setExact(true)).first()
+                    .locator("xpath=ancestor::mat-card[1]").locator("pre");
+        }
+
+        /**
+         * Launches the system installation of Google Chrome. Not every developer machine has one, so by default the
+         * test is skipped when there is none. Where a browser is part of the build environment, the build passes
+         * {@code -DrequireBrowser=true} and a missing browser fails the build instead: it would silently remove the
+         * only proof that a user can log in to the UI.
+         */
+        private Browser launchSystemChrome(Playwright playwright) {
+            try {
+                return playwright.chromium().launch(new BrowserType.LaunchOptions().setChannel("chrome").setHeadless(true));
+            } catch (PlaywrightException e) {
+                if (Boolean.getBoolean(REQUIRE_BROWSER_PROPERTY)) {
+                    throw new IllegalStateException("No system installation of Google Chrome found, although "
+                            + REQUIRE_BROWSER_PROPERTY + " is set", e);
+                }
+                return Assumptions.abort(
+                        "Skipping the browser test, no system installation of Google Chrome found: " + e.getMessage());
+            }
+        }
+    }
+
     @SuppressWarnings("SameParameterValue")
     private static JsonPath getIntrospectedRolesFromResourceService(String resourceBaseUrl, String token) {
         return given()
@@ -532,20 +542,6 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
                 .then()
                 .statusCode(200)
                 .extract().jsonPath();
-    }
-
-    /**
-     * Asserts the introspected roles response for a token of 'jme-security-client-service-roles-pruned': the roles of
-     * the client exceed the pruning limit of the mock server and are therefore not embedded in the token, the resource
-     * service has to fetch them from the introspection endpoint (or its introspection cache).
-     */
-    private static void assertPrunedRolesRecoveredByIntrospection(JsonPath introspectedRoles) {
-        assertThat(introspectedRoles.getBoolean(HAS_BEEN_INTROSPECTED)).isTrue();
-        assertThat(introspectedRoles.getInt(ROLES_PRUNED_CHARS)).isPositive();
-        assertThat(introspectedRoles.getList(USERROLES, String.class))
-                .contains(PARTNER_READ_ROLE, THING_READ_ROLE,
-                        "jme_@some-resource-1_#some-operation-1", "jme_@some-resource-2_#some-operation-2");
-        assertThat(introspectedRoles.getMap(BPROLES)).isEmpty();
     }
 
     @SuppressWarnings("SameParameterValue")
@@ -584,13 +580,6 @@ class SecurityExampleIT extends BootServiceSpringIntegrationTestBase {
 
     private static String port(int portIndex) {
         return String.valueOf(SERVICE_PORTS.get(portIndex));
-    }
-
-    private static ValidatableResponse getFromClientService(String path) {
-        return given()
-                .get(CLIENT_BASE_URL + path)
-                .then()
-                .statusCode(200);
     }
 
     @SuppressWarnings("SameParameterValue")

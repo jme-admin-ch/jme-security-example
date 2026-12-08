@@ -9,6 +9,11 @@ mockserver:
   # 'jme-security-resource-service' below).
   introspection-endpoint-audience-check: "on"
 
+# Base URL of jme-security-scs (including its context path and a trailing slash) the redirect URIs of the UI clients
+# below are built from. The integration tests start the SCS on a free port and override it accordingly, as the mock
+# server only accepts redirect URIs that exactly match a registered one.
+scs-url: "http://localhost:8080/jme-security-scs/"
+
 #See the oauth mock project for a detailed explanation of the configuration parameters
 oauth-mock-data:
   # Prune the roles claims from the token if the accumulated roles sizes exceed this limit and roles-pruning is enabled
@@ -24,8 +29,8 @@ oauth-mock-data:
 
       # Valid URIs which the UI can request to be redirected to at the end of the authorization flow
       registered-redirect-uri:
-        - "http://localhost:8080/jme-security-scs/redirect"
-        - "http://localhost:8080/jme-security-scs/assets/auth/silent-renew.html"
+        - "${scs-url}redirect"
+        - "${scs-url}assets/auth/silent-renew.html"
         - "http://localhost:4200/redirect"
         - "http://localhost:4200/assets/auth/silent-renew.html"
 
@@ -42,8 +47,8 @@ oauth-mock-data:
     - client-id: "jme-security-ui-alternate-roles"
       context: "USER"
       registered-redirect-uri:
-        - "http://localhost:8080/jme-security-scs/redirect"
-        - "http://localhost:8080/jme-security-scs/assets/auth/silent-renew.html"
+        - "${scs-url}redirect"
+        - "${scs-url}assets/auth/silent-renew.html"
         - "http://localhost:4200/redirect"
         - "http://localhost:4200/assets/auth/silent-renew.html"
       bproles:
@@ -56,8 +61,8 @@ oauth-mock-data:
       bproles-scope-enabled: true
       context: "USER"
       registered-redirect-uri:
-        - "http://localhost:8080/jme-security-scs/redirect"
-        - "http://localhost:8080/jme-security-scs/assets/auth/silent-renew.html"
+        - "${scs-url}redirect"
+        - "${scs-url}assets/auth/silent-renew.html"
         - "http://localhost:4200/redirect"
         - "http://localhost:4200/assets/auth/silent-renew.html"
       bproles:

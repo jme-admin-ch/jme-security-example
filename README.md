@@ -15,7 +15,7 @@ local development and integration tests.
 | `jme-security-auth-scs` | Configured instance of the jEAP OAuth mock server |
 | `jme-security-ui` | Angular/Oblique UI with qd-auth, packaged into the SCS |
 | `jme-security-scs` | Self-contained Spring Boot backend and Angular UI |
-| `jme-security-test` | End-to-end tests using the included OAuth mock server |
+| `jme-security-test` | End-to-end tests using the included OAuth mock server, plus the reusable smoke checks they are built from |
 
 ## How the Examples Relate
 
@@ -75,6 +75,31 @@ other modules first, otherwise the SCS start also has to build the Angular UI. T
 ./mvnw install -pl '!:jme-security-test'
 ./mvnw verify -pl jme-security-test
 ```
+
+The nested `SecurityUiPlaywrightIT` logs in to the UI with [Playwright](https://playwright.dev/java/): it opens the
+SCS, whose route guard sends it to the login form of the OAuth mock server, selects the business partner roles the UI
+requires there and expects the claims page to show the data the SCS read from the access token. In contrast to the browser tests of
+`jme-security-scs`, which run against a mock in the test, it uses the configured `jme-security-auth-scs`, so it proves
+that the client id and redirect URIs of the UI, the content security policy of the SCS and the audience of the issued
+tokens fit together. It drives an installed Google Chrome through the Playwright `chrome` channel and never downloads a
+browser; if no system Chrome is found, the test is skipped. The build pipelines pass `-DrequireBrowser=true`, which
+turns a missing browser into a failure.
+
+### Smoke Checks for Deployments
+
+Most of the end-to-end checks live in
+[SecuritySmokeChecks](jme-security-test/src/main/java/ch/admin/bit/jeap/jme/security/test/SecuritySmokeChecks.java) in
+`src/main/java` and are published as part of the `jme-security-test` artifact. A deployment of the example can run them
+as after-deployment smoke tests against its own URLs (see `SecurityExampleUrls`), as long as it uses the OAuth clients
+and roles of the example: the checks need no client secret or password, the client service obtains all tokens itself.
+[AfterDeploymentSmokeTestIT](jme-security-test/src/test/java/ch/admin/bit/jeap/jme/security/AfterDeploymentSmokeTestIT.java)
+runs them against the services started locally as described under [Running Locally](#running-locally):
+
+```shell
+./mvnw verify -pl jme-security-test -DdeployStage=local -Dit.test=AfterDeploymentSmokeTestIT
+```
+
+Without `-DdeployStage=local` that test is skipped, because there is nothing running to check.
 
 ## Running Locally
 
