@@ -29,56 +29,67 @@ class AfterDeploymentSmokeTestIT {
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void partnersAuthorizedByRole() {
         CHECKS.checkPartnersAuthorizedByRole();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void thingsAuthorizedByRole() {
         CHECKS.checkThingsAuthorizedByRole();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void thingsAuthorizedByOperationOnly() {
         CHECKS.checkThingsAuthorizedByOperationOnly();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void clientResourceServiceTokenStrategies() {
         CHECKS.checkClientResourceServiceTokenStrategies();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void configuredRestClients() {
         CHECKS.checkConfiguredRestClients();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void basicAuthProtectedEndpoint() {
         CHECKS.checkBasicAuthProtectedEndpoint();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void resourceServiceRejectsAnonymousRequests() {
         CHECKS.checkResourceServiceRejectsAnonymousRequests();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void tokenIntrospection() {
         CHECKS.checkTokenIntrospection();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void currentUserEndpoint() {
         CHECKS.checkCurrentUserEndpoint();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void businessPartnerScopedToken() {
         CHECKS.checkBusinessPartnerScopedToken();
     }
 
     @Test
+    @SuppressWarnings("java:S2699") // the assertions are made inside SecuritySmokeChecks
     void scsServesUiAndProtectsItsApi() {
         CHECKS.checkScsServesUiAndProtectsItsApi();
     }
