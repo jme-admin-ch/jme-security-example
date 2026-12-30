@@ -72,7 +72,7 @@
   },
   "overrides": {
     "fast-uri": "4.2.4",
-    "deepmerge-ts": "8.0.3",
+    "deepmerge-ts": "9.0.0",
     "uuid": "14.0.3"
   },
   "husky": {
